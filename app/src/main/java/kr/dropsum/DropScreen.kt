@@ -1,7 +1,5 @@
 package kr.dropsum
 
-import android.graphics.Paint
-import android.graphics.Typeface
 import android.util.Log
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -31,9 +29,6 @@ import androidx.lifecycle.compose.currentStateAsState
 
 private val ink = Color(0xff10162c)
 private val mint = Color(0xff79f5d3)
-private val palette = listOf(mint, Color(0xff9ecaff), Color(0xffffda75), Color(0xffff9a84),
-    Color(0xffd4afff), Color(0xfffa9aca), Color(0xffbef47b))
-
 @Composable
 private fun label(text: String, size: Int, color: Color = Color.White) {
     BasicText(text, style = TextStyle(color, size.sp, FontWeight.Bold))
@@ -49,13 +44,7 @@ fun DropScreen() {
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val running = lifecycle == Lifecycle.State.RESUMED && !paused && result == null && height > 0
     val outline = remember { Path() }
-    val paint = remember {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textAlign = Paint.Align.CENTER
-            typeface = Typeface.DEFAULT_BOLD
-            color = ink.toArgb()
-        }
-    }
+    val evolution = remember { mutableIntStateOf(0) }
 
     if (running) {
         LaunchedEffect(game, height) {
@@ -71,6 +60,7 @@ fun DropScreen() {
                         game.step(height)
                         elapsed -= Game.STEP
                     }
+                    evolution.intValue = game.highestStage
                     frame.intValue++
                 }
                 result = game.score
@@ -83,7 +73,7 @@ fun DropScreen() {
     Column(Modifier.fillMaxSize().background(ink).safeDrawingPadding().padding(12.dp)) {
         Row(Modifier.fillMaxWidth().padding(bottom = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            label("DROP SUM", 24, mint)
+            label("SLIME DROP", 24, mint)
             Box(Modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xff293252))
                 .clickable(enabled = running) { paused = true }.padding(16.dp, 14.dp)) {
                 label("Ⅱ   일시정지", 14)
@@ -119,16 +109,16 @@ fun DropScreen() {
                     }
                 }
             }) {
-                frame.intValue // Invalidate only drawing on each simulation frame.
+                val tick = frame.intValue
                 scale(size.width / Game.WIDTH, Offset.Zero) {
                     for (x in 18..342 step 27) for (y in 130..height.toInt() step 27)
                         drawCircle(Color(0xff343f60), 1.3f, Offset(x.toFloat(), y.toFloat()))
                     drawLine(Color(0xffff8497), Offset(0f, Game.LIMIT), Offset(Game.WIDTH, Game.LIMIT),
                         2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)))
-                    game.balls.forEach { drawBall(it, paint, outline) }
+                    game.balls.forEach { drawSlime(it, outline, tick) }
                     if (!game.over) {
                         if (game.ready) drawAim(game, height)
-                        drawBall(game.active, paint, outline)
+                        drawSlime(game.active, outline, tick, game.aiming)
                     }
                     drawBowl(height, outline)
                 }
@@ -142,6 +132,7 @@ fun DropScreen() {
                     Box(Modifier.clip(shape).background(mint).clickable {
                         if (paused) paused = false else {
                             game = Game()
+                            evolution.intValue = 0
                             result = null
                         }
                     }.padding(40.dp, 16.dp)) {
@@ -150,9 +141,9 @@ fun DropScreen() {
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
+        SlimeGuide(evolution.intValue)
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            label("공을 잡고 쏠 방향으로 끌어요  ·  길수록 강하게!", 13, Color(0xffc2ceec))
+            label("슬라임을 끌어서 발사  ·  같은 친구끼리 합체!", 13, Color(0xffc2ceec))
         }
     }
 }
@@ -199,26 +190,4 @@ private fun DrawScope.drawAim(game: Game, height: Float) {
             last = pos
         }
     }
-}
-
-private fun DrawScope.drawBall(ball: Ball, paint: Paint, outline: Path) {
-    val center = Offset(ball.x, ball.y)
-    val color = palette[(ball.value.countTrailingZeroBits() - 1) % palette.size]
-    outline.reset()
-    fun point(i: Int) = center + Offset(Jelly.cosines[i], Jelly.sines[i]) * (ball.radius * ball.skin.reach[i])
-    val start = (point(Jelly.N - 1) + point(0)) * .5f
-    outline.moveTo(start.x, start.y)
-    for (i in 0 until Jelly.N) {
-        val p = point(i)
-        val end = (p + point((i + 1) % Jelly.N)) * .5f
-        outline.quadraticBezierTo(p.x, p.y, end.x, end.y)
-    }
-    outline.close()
-    drawPath(outline, Brush.radialGradient(
-        listOf(lerp(color, Color.White, .26f), color, lerp(color, ink, .18f)),
-        center - Offset(.25f, .33f) * ball.radius, ball.radius * 1.4f))
-    drawCircle(Color.White.copy(.36f), ball.radius * .11f, center - Offset(ball.radius * .4f, ball.radius * .6f))
-    val number = ball.value.toString()
-    paint.textSize = ball.radius * minOf(1f, 2.65f / number.length)
-    drawContext.canvas.nativeCanvas.drawText(number, ball.x, ball.y - (paint.ascent() + paint.descent()) / 2, paint)
 }

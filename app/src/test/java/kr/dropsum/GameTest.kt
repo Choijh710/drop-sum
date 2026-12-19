@@ -77,6 +77,25 @@ class GameTest {
         assertEquals(180f, game.balls.single().x, 1f)
     }
 
+    @Test fun mergeAdvancesGuideAndSparkleExpires() {
+        game.balls.addAll(listOf(Ball(32, 150f, 250f), Ball(32, 210f, 250f)))
+        game.step(600f)
+        val slime = game.balls.single()
+        assertEquals(5, game.highestStage)
+        assertEquals(64, game.score)
+        assertTrue(slime.skin.sparkle > .9f)
+        repeat(60) { game.step(600f) }
+        assertEquals(0f, slime.skin.sparkle)
+    }
+
+    @Test fun faceRecoversAfterPressureLifts() {
+        val skin = Jelly()
+        skin.press(0f, -1f, .13f, 0f)
+        assertTrue(skin.squeezed)
+        skin.resetContacts()
+        assertFalse(skin.squeezed)
+    }
+
     @Test fun chainPreservesSum() {
         game.balls.addAll(listOf(Ball(2, 60f, 300f), Ball(2, 100f, 300f), Ball(4, 128f, 300f)))
         game.step(600f)

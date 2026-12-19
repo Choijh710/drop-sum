@@ -16,15 +16,21 @@ class Jelly {
     private val dent = FloatArray(N)
     private var bulge = 0f
     private var impact = 0f
+    var sparkle = 0f
+        private set
+    var squeezed = false
+        private set
 
     fun resetContacts() {
         dent.fill(0f)
         bulge = 0f
         impact = 0f
+        squeezed = false
     }
 
     fun press(nx: Float, ny: Float, depth: Float, approach: Float) {
         if (depth <= 0f && approach <= 0f) return
+        if (ny < -.4f && depth > .085f) squeezed = true
         val kick = (approach / 115f).coerceIn(0f, 10f)
         bulge = max(bulge, depth * .58f)
         for (i in 0 until N) {
@@ -36,6 +42,7 @@ class Jelly {
     }
 
     fun merge(dx: Float, dy: Float) {
+        sparkle = 1f
         val angle = atan2(dy, dx)
         for (i in 0 until N) {
             reach[i] = 1.15f + .32f * cos(2 * (i * 2 * PI / N - angle)).toFloat()
@@ -43,6 +50,7 @@ class Jelly {
     }
 
     fun update() {
+        sparkle = max(0f, sparkle - Game.STEP / .48f)
         for (i in 0 until N) {
             val target = 1f + bulge - dent[i] * 1.58f
             speed[i] += ((target - reach[i]) * 510f - speed[i] * 14f) * Game.STEP

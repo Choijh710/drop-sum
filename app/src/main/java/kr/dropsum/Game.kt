@@ -4,6 +4,7 @@ import kotlin.math.*
 import kotlin.random.Random
 
 class Ball(val value: Int, var x: Float, var y: Float) {
+    val stage = value.countTrailingZeroBits() - 1
     val radius = min(65f, 17f + 4f * value.countTrailingZeroBits())
     var vx = 0f
     var vy = 0f
@@ -27,6 +28,8 @@ class Game(private val random: Random = Random.Default) {
     }
 
     val balls = mutableListOf<Ball>()
+    var highestStage = 0
+        private set
     private var startX = 0f
     private var entry = 0f
     private fun spawn(): Ball {
@@ -68,6 +71,7 @@ class Game(private val random: Random = Random.Default) {
         if (!aiming || !ready) return
         aiming = false
         balls.add(active)
+        highestStage = max(highestStage, active.stage)
         active = spawn()
     }
 
@@ -118,6 +122,7 @@ class Game(private val random: Random = Random.Default) {
                         skin.merge(dx, dy)
                     }
                     balls.removeAt(j)
+                    highestStage = max(highestStage, balls[i].stage)
                     return // Revisit the new ball on the next solver pass.
                 }
                 val nx = if (distance == 0f) 1f else dx / distance
