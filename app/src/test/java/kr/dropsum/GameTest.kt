@@ -59,6 +59,24 @@ class GameTest {
         assertTrue(b.skin.reach[0] > 1f)
     }
 
+    @Test fun bothEdgesRollToCenter() {
+        for (start in listOf(35f, 325f)) {
+            val round = Game()
+            val ball = Ball(4, start, 200f)
+            round.balls.add(ball)
+            repeat(480) { round.step(600f) }
+            assertEquals(180f, ball.x, 5f)
+            assertTrue(kotlin.math.abs(ball.vx) < 8f)
+        }
+    }
+
+    @Test fun matchingBallsMeetFromOppositeSides() {
+        game.balls.addAll(listOf(Ball(8, 40f, 250f), Ball(8, 320f, 250f)))
+        repeat(240) { game.step(600f) }
+        assertEquals(16, game.balls.single().value)
+        assertEquals(180f, game.balls.single().x, 1f)
+    }
+
     @Test fun chainPreservesSum() {
         game.balls.addAll(listOf(Ball(2, 60f, 300f), Ball(2, 100f, 300f), Ball(4, 128f, 300f)))
         game.step(600f)

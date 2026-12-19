@@ -14,6 +14,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
@@ -128,6 +130,7 @@ fun DropScreen() {
                         if (game.ready) drawAim(game, height)
                         drawBall(game.active, paint, outline)
                     }
+                    drawBowl(height, outline)
                 }
             }
             if (paused || result != null) {
@@ -154,6 +157,18 @@ fun DropScreen() {
     }
 }
 
+private fun DrawScope.drawBowl(height: Float, path: Path) {
+    val arc = Rect(Offset(Bowl.CENTER, height - Bowl.RADIUS), Bowl.RADIUS)
+    path.reset()
+    path.arcTo(arc, 90f + Bowl.edgeAngle, -2f * Bowl.edgeAngle, true)
+    path.lineTo(Game.WIDTH, height)
+    path.lineTo(0f, height)
+    path.close()
+    drawPath(path, ink)
+    drawArc(Color(0xff637699), 90f - Bowl.edgeAngle, 2f * Bowl.edgeAngle,
+        false, arc.topLeft, arc.size, style = Stroke(4f))
+}
+
 private fun DrawScope.drawAim(game: Game, height: Float) {
     val a = game.active
     val center = Offset(a.x, a.y)
@@ -174,7 +189,7 @@ private fun DrawScope.drawAim(game: Game, height: Float) {
     repeat(150) {
         path.advance()
         val pos = Offset(path.x, path.y)
-        if (path.x < a.radius || path.x > Game.WIDTH - a.radius || path.y >= height - a.radius ||
+        if (path.x < a.radius || path.x > Game.WIDTH - a.radius || Bowl.touches(path, height) ||
             game.balls.any { (pos - Offset(it.x, it.y)).getDistance() <= a.radius + it.radius }) {
             drawCircle(color.copy(.18f), a.radius, last)
             return

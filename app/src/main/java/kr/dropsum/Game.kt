@@ -79,7 +79,7 @@ class Game(private val random: Random = Random.Default) {
             b.advance()
             b.skin.resetContacts()
         }
-        repeat(6) {
+        repeat(6) { pass ->
             resolvePairs()
             for (b in balls) {
                 val r = b.radius
@@ -89,12 +89,7 @@ class Game(private val random: Random = Random.Default) {
                     b.x = b.x.coerceIn(r * .93f, WIDTH - r * .93f)
                     if (b.vx * side > 0) b.vx *= -.32f
                 }
-                if (b.y >= height - r) {
-                    b.skin.press(0f, 1f, .09f, b.vy)
-                    b.y = min(b.y, height - r * .91f)
-                    if (b.vy > 0) b.vy = if (b.vy > 160) -b.vy * .14f else 0f
-                    b.vx *= .96f
-                }
+                Bowl.resolve(b, height, damp = pass == 0)
             }
         }
         // Only count sustained overflow. A new ball must travel through the line.
