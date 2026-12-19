@@ -7,18 +7,56 @@ import kotlin.random.Random
 class GameTest {
     private val game = Game(Random(1))
 
-    @Test fun dropClampsAndAlternates() {
-        assertTrue(game.active.x < 180)
-        game.aim(-500f)
+    @Test fun entryCentersFromBothSidesAndRequiresGrab() {
+        val starts = (1..24).map { Game(Random(it)).active.x }
+        assertTrue(starts.any { it < 0 } && starts.any { it > Game.WIDTH })
+        assertFalse(game.grab(game.active.x, 46f))
+        repeat(60) { game.step(600f) }
+        assertEquals(180f, game.active.x)
+        assertFalse(game.grab(20f, 46f))
+        game.drop()
+        assertTrue(game.balls.isEmpty())
+        assertTrue(game.grab(180f, 46f))
+        game.aim(-85f, 0f)
+        assertEquals(.5f, game.power, .001f)
+        game.aim(300f, 400f)
+        assertEquals(1f, game.power, .001f)
         game.drop()
         game.drop()
-        val first = game.balls.single()
-        assertEquals(first.radius, first.x)
-        assertTrue(game.active.x > 180)
+        assertEquals(576f, game.balls.single().vx, .01f)
+        assertEquals(768f, game.balls.single().vy, .01f)
+        assertFalse(game.ready)
+    }
+
+    @Test fun cancelledDragDoesNotFire() {
+        repeat(60) { game.step(600f) }
+        game.grab(180f, 46f)
+        game.aim(150f, 80f)
+        game.cancel()
+        game.drop()
+        assertEquals(0f, game.power)
+        assertTrue(game.balls.isEmpty())
+    }
+
+    @Test fun heavyBallPushesLightBallAndSkinRecovers() {
+        val heavy = Ball(32, 100f, 200f)
+        val light = Ball(2, 158f, 200f)
+        heavy.vx = 420f
+        game.balls.addAll(listOf(heavy, light))
+        game.step(700f)
+        assertTrue(light.vx > heavy.vx)
+        assertTrue(heavy.vx > 360f)
+        assertTrue(light.skin.reach[16] < light.skin.top)
+        repeat(120) { light.skin.resetContacts(); light.skin.update() }
+        assertEquals(1f, light.skin.reach[16], .005f)
+    }
+
+    @Test fun floorFlattensRestingBall() {
+        val b = Ball(8, 180f, 200f)
+        game.balls.add(b)
         repeat(240) { game.step(600f) }
-        assertFalse(game.over)
-        assertEquals(600f - first.radius, first.y)
-        assertTrue(game.ready)
+        assertTrue(b.skin.reach[Jelly.N / 4] < .95f)
+        assertTrue(b.skin.reach[0] > 1f)
     }
 
     @Test fun chainPreservesSum() {
@@ -42,7 +80,7 @@ class GameTest {
             if (game.ready) {
                 assertTrue(game.active.value in listOf(2,4,8,16,32))
                 sum += game.active.value
-                game.aim(180f)
+                game.grab(180f, 46f)
                 game.drop()
             }
             game.step(600f)

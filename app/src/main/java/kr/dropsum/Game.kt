@@ -8,6 +8,15 @@ class Ball(val value: Int, var x: Float, var y: Float) {
     var vx = 0f
     var vy = 0f
     var overflow = 0f
+    val mass = value.toFloat()
+    val skin = Jelly()
+
+    fun advance() {
+        vy += 1450 * Game.STEP
+        x += vx * Game.STEP
+        y += vy * Game.STEP
+        vx *= .994f
+    }
 }
 
 class Game(private val random: Random = Random.Default) {
@@ -18,56 +27,80 @@ class Game(private val random: Random = Random.Default) {
     }
 
     val balls = mutableListOf<Ball>()
-    private var left = true
-    private fun spawn() = Ball(1 shl random.nextInt(1, 6), if (left) 44f else WIDTH - 44f, 46f)
+    private var startX = 0f
+    private var entry = 0f
+    private fun spawn(): Ball {
+        val value = 1 shl random.nextInt(1, 6)
+        startX = if (random.nextBoolean()) -40f else WIDTH + 40f
+        entry = 0f
+        return Ball(value, startX, 46f)
+    }
     var active = spawn()
         private set
-    var cooldown = 0f
+    var aiming = false
         private set
+    val power get() = hypot(active.vx, active.vy) / 960f
     var over = false
         private set
     val score get() = balls.sumOf { it.value }
-    val ready get() = !over && cooldown <= 0
+    val ready get() = !over && entry >= 1f
 
-    fun aim(x: Float) {
-        if (ready) active.x = x.coerceIn(active.radius, WIDTH - active.radius)
+    fun grab(x: Float, y: Float): Boolean {
+        aiming = ready && hypot(x - active.x, y - active.y) <= active.radius + 10f
+        return aiming
+    }
+
+    fun aim(dx: Float, dy: Float) {
+        if (!aiming) return
+        val down = max(0f, dy)
+        val speed = 960f / max(170f, hypot(dx, down))
+        active.vx = dx * speed
+        active.vy = down * speed
+    }
+
+    fun cancel() {
+        aiming = false
+        active.vx = 0f
+        active.vy = 0f
     }
 
     fun drop() {
-        if (!ready) return
+        if (!aiming || !ready) return
+        aiming = false
         balls.add(active)
-        left = !left
         active = spawn()
-        cooldown = .48f
     }
 
     fun step(height: Float) {
         if (over) return
-        cooldown = max(0f, cooldown - STEP)
+        entry = min(1f, entry + STEP / .48f)
+        active.x = WIDTH / 2 + (startX - WIDTH / 2) * (1f - entry).pow(3)
         for (b in balls) {
-            b.vy += 1450 * STEP
-            b.x += b.vx * STEP
-            b.y += b.vy * STEP
-            b.vx *= .994f
+            b.advance()
+            b.skin.resetContacts()
         }
         repeat(6) {
             resolvePairs()
             for (b in balls) {
                 val r = b.radius
                 if (b.x < r || b.x > WIDTH - r) {
-                    b.x = b.x.coerceIn(r, WIDTH - r)
-                    b.vx *= -.23f
+                    val side = if (b.x < r) -1f else 1f
+                    b.skin.press(side, 0f, .07f, b.vx * side)
+                    b.x = b.x.coerceIn(r * .93f, WIDTH - r * .93f)
+                    if (b.vx * side > 0) b.vx *= -.32f
                 }
                 if (b.y >= height - r) {
-                    b.y = height - r
-                    b.vy = min(0f, b.vy)
-                    b.vx *= .92f
+                    b.skin.press(0f, 1f, .09f, b.vy)
+                    b.y = min(b.y, height - r * .91f)
+                    if (b.vy > 0) b.vy = if (b.vy > 160) -b.vy * .14f else 0f
+                    b.vx *= .96f
                 }
             }
         }
         // Only count sustained overflow. A new ball must travel through the line.
         for (b in balls) {
-            b.overflow = if (b.y - b.radius < LIMIT) b.overflow + STEP else 0f
+            b.skin.update()
+            b.overflow = if (b.y - b.radius * b.skin.top < LIMIT) b.overflow + STEP else 0f
             if (b.overflow >= 1f) over = true
         }
     }
@@ -84,20 +117,36 @@ class Game(private val random: Random = Random.Default) {
                 if (overlap < 0) continue
                 if (a.value == b.value) {
                     balls[i] = Ball(a.value * 2, (a.x + b.x) / 2, (a.y + b.y) / 2)
+                    balls[i].apply {
+                        vx = (a.vx + b.vx) / 2
+                        vy = (a.vy + b.vy) / 2
+                        skin.merge(dx, dy)
+                    }
                     balls.removeAt(j)
                     return // Revisit the new ball on the next solver pass.
                 }
                 val nx = if (distance == 0f) 1f else dx / distance
                 val ny = if (distance == 0f) 0f else dy / distance
-                a.x -= nx * overlap / 2
-                a.y -= ny * overlap / 2
-                b.x += nx * overlap / 2
-                b.y += ny * overlap / 2
-                val impulse = max(0f, (a.vx - b.vx) * nx + (a.vy - b.vy) * ny) * .52f
-                a.vx -= impulse * nx
-                a.vy -= impulse * ny
-                b.vx += impulse * nx
-                b.vy += impulse * ny
+                val shareA = b.mass / (a.mass + b.mass)
+                val shareB = 1f - shareA
+                val closing = max(0f, (a.vx - b.vx) * nx + (a.vy - b.vy) * ny)
+                // Leave room for soft contact. The lighter skin yields more.
+                val dentA = .035f + .105f * shareA
+                val dentB = .035f + .105f * shareB
+                val give = a.radius * dentA + b.radius * dentB
+                val compression = min(1f, overlap / give)
+                a.skin.press(nx, ny, dentA * compression, closing * shareA)
+                b.skin.press(-nx, -ny, dentB * compression, closing * shareB)
+                val correction = max(0f, overlap - give)
+                a.x -= nx * correction * shareA
+                a.y -= ny * correction * shareA
+                b.x += nx * correction * shareB
+                b.y += ny * correction * shareB
+                val impulse = closing * (if (closing > 150f) 1.13f else compression)
+                a.vx -= impulse * nx * shareA
+                a.vy -= impulse * ny * shareA
+                b.vx += impulse * nx * shareB
+                b.vy += impulse * ny * shareB
             }
         }
     }

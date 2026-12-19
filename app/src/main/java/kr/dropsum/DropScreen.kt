@@ -46,6 +46,7 @@ fun DropScreen() {
     val frame = remember { mutableIntStateOf(0) }
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val running = lifecycle == Lifecycle.State.RESUMED && !paused && result == null && height > 0
+    val outline = remember { Path() }
     val paint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
@@ -96,18 +97,23 @@ fun DropScreen() {
                 if (!running) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown()
-                    if (!game.ready) return@awaitEachGesture
+                    val units = Game.WIDTH / size.width
+                    if (!game.grab(down.position.x * units, down.position.y * units)) return@awaitEachGesture
                     down.consume()
-                    game.aim(down.position.x * Game.WIDTH / size.width)
-                    while (true) {
-                        val p = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                        if (p.isConsumed) break
-                        game.aim(p.position.x * Game.WIDTH / size.width)
-                        p.consume()
-                        if (!p.pressed) {
-                            game.drop()
-                            break
+                    try {
+                        while (true) {
+                            val p = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            if (p.isConsumed) break
+                            val drag = (p.position - down.position) * units
+                            game.aim(drag.x, drag.y)
+                            p.consume()
+                            if (!p.pressed) {
+                                game.drop()
+                                break
+                            }
                         }
+                    } finally {
+                        game.cancel()
                     }
                 }
             }) {
@@ -117,13 +123,11 @@ fun DropScreen() {
                         drawCircle(Color(0xff343f60), 1.3f, Offset(x.toFloat(), y.toFloat()))
                     drawLine(Color(0xffff8497), Offset(0f, Game.LIMIT), Offset(Game.WIDTH, Game.LIMIT),
                         2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)))
-                    if (game.ready) {
-                        val a = game.active
-                        drawLine(mint.copy(.4f), Offset(a.x, a.y), Offset(a.x, height),
-                            2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 8f)))
-                        drawBall(a, paint)
+                    game.balls.forEach { drawBall(it, paint, outline) }
+                    if (!game.over) {
+                        if (game.ready) drawAim(game, height)
+                        drawBall(game.active, paint, outline)
                     }
-                    game.balls.forEach { drawBall(it, paint) }
                 }
             }
             if (paused || result != null) {
@@ -145,15 +149,59 @@ fun DropScreen() {
         }
         Spacer(Modifier.height(12.dp))
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            label("좌우로 끌고 놓으세요  ·  같은 숫자끼리 합쳐져요", 13, Color(0xffc2ceec))
+            label("공을 잡고 쏠 방향으로 끌어요  ·  길수록 강하게!", 13, Color(0xffc2ceec))
         }
     }
 }
 
-private fun DrawScope.drawBall(ball: Ball, paint: Paint) {
+private fun DrawScope.drawAim(game: Game, height: Float) {
+    val a = game.active
+    val center = Offset(a.x, a.y)
+    val ring = a.radius + 5f
+    val color = lerp(mint, Color(0xffffb45c), game.power.coerceIn(0f, 1f))
+    drawCircle(mint.copy(.3f), ring, center, style = androidx.compose.ui.graphics.drawscope.Stroke(2f))
+    if (!game.aiming) {
+        for (i in 0..3) drawCircle(mint.copy(.65f - i * .14f), 2f, Offset(a.x, 94f + 10 * i))
+        return
+    }
+    drawArc(color, -90f, 360f * game.power, false, center - Offset(ring, ring),
+        androidx.compose.ui.geometry.Size(ring * 2, ring * 2),
+        style = androidx.compose.ui.graphics.drawscope.Stroke(4f))
+    val path = Ball(a.value, a.x, a.y)
+    path.vx = a.vx
+    path.vy = a.vy
+    var last = center
+    repeat(150) {
+        path.advance()
+        val pos = Offset(path.x, path.y)
+        if (path.x < a.radius || path.x > Game.WIDTH - a.radius || path.y >= height - a.radius ||
+            game.balls.any { (pos - Offset(it.x, it.y)).getDistance() <= a.radius + it.radius }) {
+            drawCircle(color.copy(.18f), a.radius, last)
+            return
+        }
+        if ((pos - last).getDistance() >= 13f) {
+            drawCircle(color.copy(.8f), 2.6f, pos)
+            last = pos
+        }
+    }
+}
+
+private fun DrawScope.drawBall(ball: Ball, paint: Paint, outline: Path) {
     val center = Offset(ball.x, ball.y)
     val color = palette[(ball.value.countTrailingZeroBits() - 1) % palette.size]
-    drawCircle(color, ball.radius, center)
+    outline.reset()
+    fun point(i: Int) = center + Offset(Jelly.cosines[i], Jelly.sines[i]) * (ball.radius * ball.skin.reach[i])
+    val start = (point(Jelly.N - 1) + point(0)) * .5f
+    outline.moveTo(start.x, start.y)
+    for (i in 0 until Jelly.N) {
+        val p = point(i)
+        val end = (p + point((i + 1) % Jelly.N)) * .5f
+        outline.quadraticBezierTo(p.x, p.y, end.x, end.y)
+    }
+    outline.close()
+    drawPath(outline, Brush.radialGradient(
+        listOf(lerp(color, Color.White, .26f), color, lerp(color, ink, .18f)),
+        center - Offset(.25f, .33f) * ball.radius, ball.radius * 1.4f))
     drawCircle(Color.White.copy(.36f), ball.radius * .11f, center - Offset(ball.radius * .4f, ball.radius * .6f))
     val number = ball.value.toString()
     paint.textSize = ball.radius * minOf(1f, 2.65f / number.length)
